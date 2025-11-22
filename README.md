@@ -22,6 +22,7 @@ The script will:
 - ✅ Configure the Docker environment
 - ✅ Create the t2_proxy network
 - ✅ Set up Traefik with proper permissions
+- ✅ Let you select from optional Traefik plugins
 - ✅ Let you select from 11+ pre-configured services
 - ✅ Generate your docker-compose.yml
 
@@ -43,6 +44,38 @@ Choose from these pre-configured services during setup:
 
 See [templates/README.md](templates/README.md) for detailed information about each service.
 
+## 🔌 Traefik Plugin Support
+
+The installation script supports optional Traefik plugins for enhanced security and functionality:
+
+- **geoblock** - Geographic blocking based on IP location
+- **totp** - Two-factor authentication using TOTP
+- **apikey** - API key authentication middleware
+- **passkey** - WebAuthn/Passkey authentication
+- **threat** - Threat detection and IP blocking
+
+### Adding New Plugins
+
+To add a new plugin to the available list, edit `plugins.conf`:
+
+```bash
+# Format: PLUGIN_NAME|GITHUB_REPO|MODULE_NAME|DESCRIPTION
+myPlugin|https://github.com/owner/repo|github.com/owner/repo|Plugin description
+```
+
+The script will automatically:
+- Clone the plugin repository to `~/dockers/traefik/plugins/`
+- Add the volume mount to `docker-compose.yml`
+- Configure `traefik.yml` with the plugin settings
+
+### Managing Existing Configuration
+
+If you run the script when a configuration already exists, you'll be prompted to:
+1. Add new plugins
+2. Add new services
+3. Add both plugins and services
+4. Exit without changes
+
 ## Prerequisites
 
 - A Linux-based server (Ubuntu/Debian)
@@ -52,13 +85,14 @@ See [templates/README.md](templates/README.md) for detailed information about ea
 ## Table of Contents
 
 1. [Quick Start (Automated)](#-quick-start-automated-setup)
-2. [Manual Installation](#manual-installation)
+2. [Available Service Templates](#-available-service-templates)
+3. [Traefik Plugin Support](#-traefik-plugin-support)
+4. [Manual Installation](#manual-installation)
    - [Install Docker](#1-install-docker)
    - [Configure Docker Compose](#2-configure-docker-compose)
    - [Configure Services](#3-configure-services)
    - [Enable Services](#4-enable-services)
-3. [Managing Services](#5-managing-services)
-4. [Available Templates](#-available-service-templates)
+5. [Managing Services](#5-managing-services)
 
 ## Manual Installation
 
@@ -284,6 +318,7 @@ If Let's Encrypt certificates are not being issued:
 .
 ├── README.md
 ├── init-docker.sh           # Automated setup script
+├── plugins.conf            # Plugin configuration (easily editable)
 ├── docker-compose.yml       # Base compose file
 ├── .env.example            # Environment variables template
 ├── .gitignore
@@ -326,6 +361,12 @@ If Let's Encrypt certificates are not being issued:
 - Easy to add custom templates
 - Traefik labels included
 - Environment variable management
+
+### 🔌 Plugin Management
+- Optional Traefik plugin installation
+- Easy plugin configuration via plugins.conf
+- Automatic plugin cloning and setup
+- Add plugins to existing installations
 
 ## License
 

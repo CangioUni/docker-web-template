@@ -240,6 +240,191 @@ setup_traefik() {
 }
 
 #======================================
+# Plugin Management Functions
+#======================================
+
+load_plugins_config() {
+    local plugins_file="./plugins.conf"
+    declare -g -A PLUGIN_REPOS
+    declare -g -A PLUGIN_MODULES
+    declare -g -A PLUGIN_DESCRIPTIONS
+    declare -g -a PLUGIN_NAMES
+
+    if [ ! -f "$plugins_file" ]; then
+        print_warning "plugins.conf not found. Plugin installation will be skipped."
+        return 1
+    fi
+
+    # Read plugins configuration
+    while IFS='|' read -r name repo module desc; do
+        # Skip comments and empty lines
+        [[ "$name" =~ ^#.*$ ]] || [ -z "$name" ] && continue
+
+        PLUGIN_NAMES+=("$name")
+        PLUGIN_REPOS["$name"]="$repo"
+        PLUGIN_MODULES["$name"]="$module"
+        PLUGIN_DESCRIPTIONS["$name"]="$desc"
+    done < "$plugins_file"
+
+    return 0
+}
+
+select_plugins() {
+    print_section "Plugin Selection"
+
+    if ! load_plugins_config; then
+        return 0
+    fi
+
+    if [ ${#PLUGIN_NAMES[@]} -eq 0 ]; then
+        print_warning "No plugins configured in plugins.conf"
+        return 0
+    fi
+
+    print_info "Available Traefik plugins:"
+    echo ""
+
+    local i=1
+    for plugin in "${PLUGIN_NAMES[@]}"; do
+        echo -e "  ${YELLOW}[$i]${NC} ${BOLD}$plugin${NC}"
+        echo -e "      ${PLUGIN_DESCRIPTIONS[$plugin]}"
+        ((i++))
+    done
+
+    echo -e "\n${CYAN}Enter the numbers of plugins you want to install (space-separated, e.g., '1 3 5'):${NC}"
+    echo -e "${CYAN}Press Enter without input to skip plugin installation${NC}"
+    read -p "> " CHOICES
+
+    declare -a SELECTED_PLUGINS
+
+    # Parse choices
+    if [ -n "$CHOICES" ]; then
+        for choice in $CHOICES; do
+            if [ "$choice" -ge 1 ] && [ "$choice" -le "${#PLUGIN_NAMES[@]}" ]; then
+                local idx=$((choice - 1))
+                SELECTED_PLUGINS+=("${PLUGIN_NAMES[$idx]}")
+            fi
+        done
+    fi
+
+    # Return selected plugins
+    echo "${SELECTED_PLUGINS[@]}"
+}
+
+clone_plugin_repos() {
+    local plugins_array=($1)
+
+    if [ ${#plugins_array[@]} -eq 0 ]; then
+        return 0
+    fi
+
+    print_step "Cloning plugin repositories..."
+
+    DOCKERS_DIR="$HOME/dockers"
+    PLUGINS_DIR="$DOCKERS_DIR/traefik/plugins"
+
+    # Create plugins directory
+    mkdir -p "$PLUGINS_DIR"
+
+    for plugin in "${plugins_array[@]}"; do
+        local repo="${PLUGIN_REPOS[$plugin]}"
+        local plugin_dir="$PLUGINS_DIR/traefik-${plugin}-plugin"
+
+        if [ -d "$plugin_dir" ]; then
+            print_info "Plugin '$plugin' already cloned, skipping..."
+        else
+            print_step "Cloning $plugin from $repo"
+            if git clone "$repo" "$plugin_dir" 2>/dev/null; then
+                print_success "Cloned $plugin successfully"
+            else
+                print_error "Failed to clone $plugin from $repo"
+            fi
+        fi
+    done
+}
+
+add_plugin_volumes() {
+    local plugins_array=($1)
+    local compose_file="$2"
+
+    if [ ${#plugins_array[@]} -eq 0 ]; then
+        return 0
+    fi
+
+    print_step "Adding plugin volumes to docker-compose.yml..."
+
+    # Find the line number where traefik volumes end (before labels section)
+    # We'll add plugin volumes after the existing traefik volumes
+
+    for plugin in "${plugins_array[@]}"; do
+        local module="${PLUGIN_MODULES[$plugin]}"
+        local plugin_dir="./traefik/plugins/traefik-${plugin}-plugin"
+        local volume_line="      - $plugin_dir:/plugins-local/src/$module"
+
+        # Check if volume already exists
+        if grep -q "$volume_line" "$compose_file"; then
+            print_info "Volume for plugin '$plugin' already exists in docker-compose.yml"
+        else
+            # Add the volume line after the last volume entry and before labels
+            sed -i "/traefik\/acme.json:\/acme.json/a\\$volume_line" "$compose_file"
+            print_success "Added volume for plugin '$plugin'"
+        fi
+    done
+}
+
+update_traefik_config_plugins() {
+    local plugins_array=($1)
+    local traefik_config="$2"
+
+    if [ ${#plugins_array[@]} -eq 0 ]; then
+        return 0
+    fi
+
+    print_step "Updating traefik.yml with plugin configuration..."
+
+    # Check if experimental section already exists
+    if grep -q "^experimental:" "$traefik_config"; then
+        print_info "Experimental section already exists in traefik.yml"
+
+        # Check if localPlugins subsection exists
+        if ! grep -q "  localPlugins:" "$traefik_config"; then
+            # Add localPlugins section
+            sed -i "/^experimental:/a\\  localPlugins:" "$traefik_config"
+        fi
+    else
+        # Add experimental section at the end of file
+        echo "" >> "$traefik_config"
+        echo "experimental:" >> "$traefik_config"
+        echo "  localPlugins:" >> "$traefik_config"
+    fi
+
+    # Add each plugin configuration
+    for plugin in "${plugins_array[@]}"; do
+        local module="${PLUGIN_MODULES[$plugin]}"
+
+        # Check if plugin already configured
+        if grep -q "    $plugin:" "$traefik_config"; then
+            print_info "Plugin '$plugin' already configured in traefik.yml"
+        else
+            # Add plugin configuration
+            sed -i "/  localPlugins:/a\\    $plugin:\n      moduleName: $module" "$traefik_config"
+            print_success "Added configuration for plugin '$plugin'"
+        fi
+    done
+}
+
+check_existing_configuration() {
+    DOCKERS_DIR="$HOME/dockers"
+
+    # Check if configuration exists
+    if [ -d "$DOCKERS_DIR" ] && [ -f "$DOCKERS_DIR/docker-compose.yml" ] && [ -f "$DOCKERS_DIR/.env" ]; then
+        return 0  # Configuration exists
+    else
+        return 1  # Configuration doesn't exist
+    fi
+}
+
+#======================================
 # Service Template Functions
 #======================================
 
@@ -357,9 +542,132 @@ EOF
 # Main Execution
 #======================================
 
+add_to_existing_configuration() {
+    print_section "Add to Existing Configuration"
+
+    DOCKERS_DIR="$HOME/dockers"
+
+    echo -e "${CYAN}What would you like to add?${NC}"
+    echo -e "  ${YELLOW}[1]${NC} Add new plugins"
+    echo -e "  ${YELLOW}[2]${NC} Add new services"
+    echo -e "  ${YELLOW}[3]${NC} Add both plugins and services"
+    echo -e "  ${YELLOW}[4]${NC} Exit"
+    read -p "> " ADD_CHOICE
+
+    case $ADD_CHOICE in
+        1)
+            # Add plugins only
+            SELECTED_PLUGINS=$(select_plugins)
+            if [ -n "$SELECTED_PLUGINS" ]; then
+                clone_plugin_repos "$SELECTED_PLUGINS"
+                add_plugin_volumes "$SELECTED_PLUGINS" "$DOCKERS_DIR/docker-compose.yml"
+                update_traefik_config_plugins "$SELECTED_PLUGINS" "$DOCKERS_DIR/traefik/traefik.yml"
+                print_success "Plugins added successfully!"
+                print_warning "Remember to restart Traefik: cd $DOCKERS_DIR && docker-compose restart traefik"
+            fi
+            ;;
+        2)
+            # Add services only
+            SELECTED=$(select_services)
+            if [ -n "$SELECTED" ]; then
+                # Backup existing docker-compose.yml
+                cp "$DOCKERS_DIR/docker-compose.yml" "$DOCKERS_DIR/docker-compose.yml.backup"
+
+                # Append new services (remove networks section first, we'll re-add it)
+                sed -i '/^networks:/,$d' "$DOCKERS_DIR/docker-compose.yml"
+
+                local services_array=($SELECTED)
+                for service in "${services_array[@]}"; do
+                    if [ -f "./templates/$service.yml" ]; then
+                        print_info "Adding $service to docker-compose.yml"
+                        grep -v "^version:" "./templates/$service.yml" | sed '/^$/d' >> "$DOCKERS_DIR/docker-compose.yml"
+                        echo "" >> "$DOCKERS_DIR/docker-compose.yml"
+                    fi
+                done
+
+                # Re-add networks section
+                cat >> "$DOCKERS_DIR/docker-compose.yml" << 'EOF'
+
+networks:
+  t2_proxy:
+    external: true
+EOF
+                print_success "Services added successfully!"
+                print_info "Backup created at: $DOCKERS_DIR/docker-compose.yml.backup"
+            fi
+            ;;
+        3)
+            # Add both
+            SELECTED_PLUGINS=$(select_plugins)
+            SELECTED=$(select_services)
+
+            if [ -n "$SELECTED_PLUGINS" ]; then
+                clone_plugin_repos "$SELECTED_PLUGINS"
+                add_plugin_volumes "$SELECTED_PLUGINS" "$DOCKERS_DIR/docker-compose.yml"
+                update_traefik_config_plugins "$SELECTED_PLUGINS" "$DOCKERS_DIR/traefik/traefik.yml"
+            fi
+
+            if [ -n "$SELECTED" ]; then
+                cp "$DOCKERS_DIR/docker-compose.yml" "$DOCKERS_DIR/docker-compose.yml.backup"
+                sed -i '/^networks:/,$d' "$DOCKERS_DIR/docker-compose.yml"
+
+                local services_array=($SELECTED)
+                for service in "${services_array[@]}"; do
+                    if [ -f "./templates/$service.yml" ]; then
+                        print_info "Adding $service to docker-compose.yml"
+                        grep -v "^version:" "./templates/$service.yml" | sed '/^$/d' >> "$DOCKERS_DIR/docker-compose.yml"
+                        echo "" >> "$DOCKERS_DIR/docker-compose.yml"
+                    fi
+                done
+
+                cat >> "$DOCKERS_DIR/docker-compose.yml" << 'EOF'
+
+networks:
+  t2_proxy:
+    external: true
+EOF
+            fi
+
+            if [ -n "$SELECTED_PLUGINS" ] || [ -n "$SELECTED" ]; then
+                print_success "Configuration updated successfully!"
+                if [ -n "$SELECTED_PLUGINS" ]; then
+                    print_warning "Remember to restart Traefik: cd $DOCKERS_DIR && docker-compose restart traefik"
+                fi
+            fi
+            ;;
+        4)
+            print_info "Exiting..."
+            exit 0
+            ;;
+        *)
+            print_error "Invalid choice"
+            exit 1
+            ;;
+    esac
+}
+
 main() {
     print_header
 
+    # Check if configuration already exists
+    if check_existing_configuration; then
+        print_info "Existing Docker configuration detected at $HOME/dockers"
+        echo -e "${CYAN}Do you want to add new plugins or services? (y/n):${NC}"
+        read -p "> " ADD_MORE
+
+        if [[ "$ADD_MORE" =~ ^[Yy]$ ]]; then
+            add_to_existing_configuration
+        else
+            print_info "Exiting without changes"
+        fi
+
+        echo -e "\n${CYAN}╔════════════════════════════════════════════════════════════════╗${NC}"
+        echo -e "${CYAN}║${WHITE}${BOLD}  Thank you for using Docker Web Template!                  ${NC}${CYAN}║${NC}"
+        echo -e "${CYAN}╚════════════════════════════════════════════════════════════════╝${NC}\n"
+        exit 0
+    fi
+
+    # Fresh installation flow
     # Step 1: System Detection
     print_section "Step 1: System Detection"
     detect_os
@@ -392,12 +700,25 @@ main() {
     print_section "Step 5: Traefik Configuration"
     setup_traefik
 
-    # Step 6: Service Selection
+    # Step 6: Plugin Selection
+    SELECTED_PLUGINS=$(select_plugins)
+
+    # Step 7: Service Selection
     SELECTED=$(select_services)
 
-    # Step 7: Build Docker Compose
-    print_section "Step 6: Building Configuration"
+    # Step 8: Build Docker Compose
+    print_section "Step 7: Building Configuration"
     build_docker_compose "$SELECTED"
+
+    # Step 9: Clone Plugin Repositories
+    if [ -n "$SELECTED_PLUGINS" ]; then
+        print_section "Step 8: Installing Plugins"
+        clone_plugin_repos "$SELECTED_PLUGINS"
+
+        DOCKERS_DIR="$HOME/dockers"
+        add_plugin_volumes "$SELECTED_PLUGINS" "$DOCKERS_DIR/docker-compose.yml"
+        update_traefik_config_plugins "$SELECTED_PLUGINS" "$DOCKERS_DIR/traefik/traefik.yml"
+    fi
 
     # Final Summary
     print_section "Installation Complete!"
@@ -410,6 +731,10 @@ main() {
 
     if [ -n "$SELECTED" ]; then
         echo -e "\n${GREEN}Selected services:${NC} $SELECTED"
+    fi
+
+    if [ -n "$SELECTED_PLUGINS" ]; then
+        echo -e "${GREEN}Installed plugins:${NC} $SELECTED_PLUGINS"
     fi
 
     echo -e "\n${CYAN}╔════════════════════════════════════════════════════════════════╗${NC}"
