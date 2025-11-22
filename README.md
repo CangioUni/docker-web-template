@@ -2,19 +2,65 @@
 
 This repo contains template files for configuration of new web servers exposing services with Docker Compose and Traefik reverse proxy.
 
+## 🚀 Quick Start (Automated Setup)
+
+The easiest way to get started is using the automated initialization script:
+
+```bash
+# Clone this repository
+git clone <repository-url>
+cd docker-web-template
+
+# Run the initialization script
+chmod +x init-docker.sh
+./init-docker.sh
+```
+
+The script will:
+- ✅ Detect your OS (Ubuntu/Debian)
+- ✅ Install Docker if needed
+- ✅ Configure the Docker environment
+- ✅ Create the t2_proxy network
+- ✅ Set up Traefik with proper permissions
+- ✅ Let you select from 11+ pre-configured services
+- ✅ Generate your docker-compose.yml
+
+## 📦 Available Service Templates
+
+Choose from these pre-configured services during setup:
+
+- **Portainer** - Docker management UI
+- **Grafana** - Monitoring & visualization
+- **Nextcloud** - Personal cloud storage
+- **WikiJS** - Modern wiki platform
+- **Heimdall** - Application dashboard
+- **Uptime Kuma** - Uptime monitoring
+- **Vaultwarden** - Password manager
+- **Jellyfin** - Media server
+- **PhotoPrism** - AI-powered photo management
+- **Prometheus** - Monitoring system
+- **Code Server** - VS Code in browser
+
+See [templates/README.md](templates/README.md) for detailed information about each service.
+
 ## Prerequisites
 
-- A Linux-based server (Ubuntu 20.04+ recommended)
-- Root or sudo access
+- A Linux-based server (Ubuntu/Debian)
+- Root or sudo access (sudo will be auto-detected)
 - Domain name pointed to your server's IP address
 
 ## Table of Contents
 
-1. [Install Docker](#1-install-docker)
-2. [Configure Docker Compose](#2-configure-docker-compose)
-3. [Configure Services](#3-configure-services)
-4. [Enable Services](#4-enable-services)
-5. [Managing Services](#5-managing-services)
+1. [Quick Start (Automated)](#-quick-start-automated-setup)
+2. [Manual Installation](#manual-installation)
+   - [Install Docker](#1-install-docker)
+   - [Configure Docker Compose](#2-configure-docker-compose)
+   - [Configure Services](#3-configure-services)
+   - [Enable Services](#4-enable-services)
+3. [Managing Services](#5-managing-services)
+4. [Available Templates](#-available-service-templates)
+
+## Manual Installation
 
 ## 1. Install Docker
 
@@ -237,17 +283,49 @@ If Let's Encrypt certificates are not being issued:
 ```
 .
 ├── README.md
-├── docker-compose.yml
-├── .env
+├── init-docker.sh           # Automated setup script
+├── docker-compose.yml       # Base compose file
+├── .env.example            # Environment variables template
 ├── .gitignore
-├── traefik/
+├── traefik/                # Traefik reverse proxy config
 │   ├── traefik.yml
 │   ├── dynamic.yml
 │   └── acme.json
+├── templates/              # Service templates (11+ services)
+│   ├── README.md
+│   ├── portainer.yml
+│   ├── grafana.yml
+│   ├── nextcloud.yml
+│   ├── wikijs.yml
+│   └── ... (and more)
 └── services/
-    └── whoami/
-        └── (example service files)
+    └── whoami/            # Example service
 ```
+
+## Features
+
+### 🎨 Beautiful CLI Interface
+- Color-coded output for easy reading
+- Step-by-step progress indicators
+- Clear success/warning/error messages
+
+### 🔒 Security First
+- Automatic HTTPS with Let's Encrypt
+- Traefik reverse proxy for all services
+- Proper file permissions (acme.json)
+- No-new-privileges security option
+
+### 🔧 Smart Detection
+- Auto-detects OS (Ubuntu/Debian)
+- Checks for sudo requirements
+- Validates Docker installation
+- Network configuration assistance
+
+### 📦 Service Templates
+- 11+ pre-configured services
+- Easy to add custom templates
+- Traefik labels included
+- Environment variable management
 
 ## License
 
