@@ -1,0 +1,27 @@
+  code-server:
+    image: lscr.io/linuxserver/code-server:latest
+    container_name: code-server
+    restart: unless-stopped
+    networks:
+      - t2_proxy
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Rome
+      - PASSWORD=${CODE_SERVER_PASSWORD:-changeme}
+      - SUDO_PASSWORD=${CODE_SERVER_SUDO_PASSWORD:-changeme}
+    volumes:
+      - ./code-server/config:/config
+      - ./code-server/workspace:/workspace
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.code.entrypoints=http"
+      - "traefik.http.routers.code.rule=Host(`code.${DOMAIN:-localhost}`)"
+      - "traefik.http.middlewares.code-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.code.middlewares=code-https-redirect"
+      - "traefik.http.routers.code-secure.entrypoints=https"
+      - "traefik.http.routers.code-secure.rule=Host(`code.${DOMAIN:-localhost}`)"
+      - "traefik.http.routers.code-secure.tls=true"
+      - "traefik.http.routers.code-secure.tls.certresolver=cloudflare"
+      - "traefik.http.routers.code-secure.service=code"
+      - "traefik.http.services.code.loadbalancer.server.port=8443"

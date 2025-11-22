@@ -1,0 +1,46 @@
+  photoprism:
+    image: photoprism/photoprism:latest
+    container_name: photoprism
+    restart: unless-stopped
+    networks:
+      - t2_proxy
+    security_opt:
+      - seccomp:unconfined
+      - apparmor:unconfined
+    environment:
+      PHOTOPRISM_ADMIN_USER: ${PHOTOPRISM_ADMIN_USER:-admin}
+      PHOTOPRISM_ADMIN_PASSWORD: ${PHOTOPRISM_ADMIN_PASSWORD:-changeme}
+      PHOTOPRISM_AUTH_MODE: "password"
+      PHOTOPRISM_SITE_URL: "https://photos.${DOMAIN:-localhost}/"
+      PHOTOPRISM_ORIGINALS_LIMIT: 5000
+      PHOTOPRISM_HTTP_COMPRESSION: "gzip"
+      PHOTOPRISM_LOG_LEVEL: "info"
+      PHOTOPRISM_READONLY: "false"
+      PHOTOPRISM_EXPERIMENTAL: "false"
+      PHOTOPRISM_DISABLE_CHOWN: "false"
+      PHOTOPRISM_DISABLE_WEBDAV: "false"
+      PHOTOPRISM_DISABLE_SETTINGS: "false"
+      PHOTOPRISM_DISABLE_TENSORFLOW: "false"
+      PHOTOPRISM_DISABLE_FACES: "false"
+      PHOTOPRISM_DISABLE_CLASSIFICATION: "false"
+      PHOTOPRISM_DISABLE_RAW: "false"
+      PHOTOPRISM_RAW_PRESETS: "false"
+      PHOTOPRISM_JPEG_QUALITY: 85
+      PHOTOPRISM_DETECT_NSFW: "false"
+      PHOTOPRISM_UPLOAD_NSFW: "true"
+      TZ: Europe/Rome
+    volumes:
+      - ./photoprism/originals:/photoprism/originals
+      - ./photoprism/storage:/photoprism/storage
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.photoprism.entrypoints=http"
+      - "traefik.http.routers.photoprism.rule=Host(`photos.${DOMAIN:-localhost}`)"
+      - "traefik.http.middlewares.photoprism-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.photoprism.middlewares=photoprism-https-redirect"
+      - "traefik.http.routers.photoprism-secure.entrypoints=https"
+      - "traefik.http.routers.photoprism-secure.rule=Host(`photos.${DOMAIN:-localhost}`)"
+      - "traefik.http.routers.photoprism-secure.tls=true"
+      - "traefik.http.routers.photoprism-secure.tls.certresolver=cloudflare"
+      - "traefik.http.routers.photoprism-secure.service=photoprism"
+      - "traefik.http.services.photoprism.loadbalancer.server.port=2342"
